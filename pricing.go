@@ -4,7 +4,10 @@ package llmrouter
 type ModelPrice struct {
 	InputPerMillion     float64 // USD per million input (prompt) tokens
 	OutputPerMillion    float64 // USD per million output (completion) tokens
-	CacheReadPerMillion float64 // USD per million cache-read tokens; 0 if not applicable
+	CacheReadPerMillion float64 // USD per million cache-read tokens; 0 = InputPerMillion
+	// CacheWritePerMillion is USD per million tokens written to the prompt
+	// cache (Anthropic); 0 = 1.25 × InputPerMillion, Anthropic's 5-minute rate.
+	CacheWritePerMillion float64
 }
 
 // DefaultPrices is the built-in price table for known models.
@@ -39,8 +42,10 @@ var DefaultPrices = map[string]ModelPrice{
 }
 
 // CalculateCost returns the estimated USD cost for a request given token usage and a price table.
-// Cached tokens are billed at CacheReadPerMillion; uncached prompt tokens at InputPerMillion.
-// Returns 0 if the model is not in the price table or usage is nil.
+// Prompt tokens are split into cache reads (CacheReadPerMillion), cache writes
+// (CacheWritePerMillion) and the rest (InputPerMillion); a missing cache rate
+// falls back as documented on ModelPrice. Returns 0 if the model is not in the
+// price table or usage is nil.
 func CalculateCost(model string, usage *Usage, prices map[string]ModelPrice) float64 {
 	if usage == nil || len(prices) == 0 {
 		return 0
@@ -49,9 +54,34 @@ func CalculateCost(model string, usage *Usage, prices map[string]ModelPrice) flo
 	if !ok {
 		return 0
 	}
-	uncached := usage.PromptTokens - usage.CachedPromptTokens
+	read := price.CacheReadPerMillion
+	if read == 0 {
+		read = price.InputPerMillion
+	}
+	write := price.CacheWritePerMillion
+	if write == 0 {
+		write = 1.25 * price.InputPerMillion
+	}
+	cached := max(usage.CachedPromptTokens, 0)
+	created := max(usage.CacheCreationTokens, 0)
+	uncached := max(usage.PromptTokens-cached-created, 0)
 	cost := float64(uncached) * price.InputPerMillion / 1_000_000
-	cost += float64(usage.CachedPromptTokens) * price.CacheReadPerMillion / 1_000_000
+	cost += float64(cached) * read / 1_000_000
+	cost += float64(created) * write / 1_000_000
 	cost += float64(usage.CompletionTokens) * price.OutputPerMillion / 1_000_000
 	return cost
+}
+
+// MergePrices returns base with extra's entries added or replaced, without
+// changing either map: for pricing models the built-in table lacks, e.g.
+// WithPriceTable(MergePrices(DefaultPrices, fromConfig)).
+func MergePrices(base, extra map[string]ModelPrice) map[string]ModelPrice {
+	out := make(map[string]ModelPrice, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
 }

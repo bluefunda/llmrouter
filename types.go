@@ -188,10 +188,10 @@ type Usage struct {
 // CacheHitRate returns the fraction of prompt tokens served from cache (0–1).
 // Returns 0 if no prompt tokens were recorded.
 func (u *Usage) CacheHitRate() float64 {
-	if u == nil || u.PromptTokens == 0 {
+	if u == nil || u.PromptTokens <= 0 || u.CachedPromptTokens <= 0 {
 		return 0
 	}
-	return float64(u.CachedPromptTokens) / float64(u.PromptTokens)
+	return min(float64(u.CachedPromptTokens)/float64(u.PromptTokens), 1)
 }
 
 // Event represents a streaming event

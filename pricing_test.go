@@ -120,3 +120,53 @@ func TestDefaultPrices_CoveredModels(t *testing.T) {
 		}
 	}
 }
+
+func TestCalculateCost_CacheWritesAndReads(t *testing.T) {
+	prices := map[string]ModelPrice{"m": {InputPerMillion: 2, OutputPerMillion: 10, CacheReadPerMillion: 0.2}}
+	u := &Usage{PromptTokens: 23012, CachedPromptTokens: 20000, CacheCreationTokens: 3000, CompletionTokens: 400}
+	// 12×2 + 20000×0.2 + 3000×2.5 (1.25×input) + 400×10, per million
+	want := (12*2 + 20000*0.2 + 3000*2.5 + 400*10) / 1e6
+	if got := CalculateCost("m", u, prices); math.Abs(got-want) > 1e-12 {
+		t.Errorf("cost = %v, want %v", got, want)
+	}
+	prices["m"] = ModelPrice{InputPerMillion: 2, OutputPerMillion: 10, CacheReadPerMillion: 0.2, CacheWritePerMillion: 4}
+	want = (12*2 + 20000*0.2 + 3000*4 + 400*10) / 1e6
+	if got := CalculateCost("m", u, prices); math.Abs(got-want) > 1e-12 {
+		t.Errorf("explicit write price: cost = %v, want %v", got, want)
+	}
+}
+
+// Usage from a provider that reports cached tokens outside the prompt count
+// (Anthropic before the fix) must never make the input cost negative.
+func TestCalculateCost_NeverNegative(t *testing.T) {
+	prices := map[string]ModelPrice{"m": {InputPerMillion: 2, OutputPerMillion: 10, CacheReadPerMillion: 0.2}}
+	u := &Usage{PromptTokens: 10, CachedPromptTokens: 20000, CompletionTokens: 0}
+	if got := CalculateCost("m", u, prices); got < 0 {
+		t.Errorf("cost = %v, want ≥ 0", got)
+	}
+}
+
+func TestCalculateCost_ReadPriceFallsBackToInput(t *testing.T) {
+	prices := map[string]ModelPrice{"m": {InputPerMillion: 1, OutputPerMillion: 1}}
+	u := &Usage{PromptTokens: 1000, CachedPromptTokens: 1000}
+	if got := CalculateCost("m", u, prices); math.Abs(got-0.001) > 1e-12 {
+		t.Errorf("cost = %v, want 0.001", got)
+	}
+}
+
+func TestMergePrices(t *testing.T) {
+	extra := map[string]ModelPrice{"new-model": {InputPerMillion: 1}, "gpt-4o": {InputPerMillion: 9}}
+	m := MergePrices(DefaultPrices, extra)
+	if m["new-model"].InputPerMillion != 1 || m["gpt-4o"].InputPerMillion != 9 || m["gpt-4.1"].InputPerMillion != 2 {
+		t.Errorf("merged = %+v", m)
+	}
+	if DefaultPrices["gpt-4o"].InputPerMillion != 2.50 {
+		t.Error("MergePrices changed DefaultPrices")
+	}
+}
+
+func TestUsage_CacheHitRate_Clamped(t *testing.T) {
+	if r := (&Usage{PromptTokens: 10, CachedPromptTokens: 20000}).CacheHitRate(); r != 1 {
+		t.Errorf("CacheHitRate = %v, want 1", r)
+	}
+}
