@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.5](https://github.com/bluefunda/llmrouter/compare/v0.6.4...v0.6.5) (2026-12-02)
+
+
+### Bug Fixes
+
+* **anthropic:** count cache reads and writes in usage; price cache writes ([#139](https://github.com/bluefunda/llmrouter/issues/139)) ([ceaa984](https://github.com/bluefunda/llmrouter/commit/ceaa9849a81cc63c8c982da9d1db6df482e9fef5))
+
 ## [0.6.4](https://github.com/bluefunda/llmrouter/compare/v0.6.3...v0.6.4) (2026-10-08)
 
 
