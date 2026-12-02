@@ -290,13 +290,7 @@ func (p *Provider) Stream(ctx context.Context, req *llmrouter.Request) (*llmrout
 						FinishReason: finishReason,
 					},
 				},
-				Usage: &llmrouter.Usage{
-					PromptTokens:        int(inputTokens),
-					CompletionTokens:    int(outputTokens),
-					TotalTokens:         int(inputTokens + outputTokens),
-					CachedPromptTokens:  int(cacheReadTokens),
-					CacheCreationTokens: int(cacheCreationTokens),
-				},
+				Usage: usageFromAnthropic(inputTokens, cacheReadTokens, cacheCreationTokens, outputTokens),
 			},
 		}
 	}()

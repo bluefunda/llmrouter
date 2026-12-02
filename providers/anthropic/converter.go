@@ -223,13 +223,23 @@ func convertToOpenAIResponse(msg *anthropic.Message, provider string) *llmrouter
 				FinishReason: finishReason,
 			},
 		},
-		Usage: &llmrouter.Usage{
-			PromptTokens:        int(msg.Usage.InputTokens),
-			CompletionTokens:    int(msg.Usage.OutputTokens),
-			TotalTokens:         int(msg.Usage.InputTokens + msg.Usage.OutputTokens),
-			CachedPromptTokens:  int(msg.Usage.CacheReadInputTokens),
-			CacheCreationTokens: int(msg.Usage.CacheCreationInputTokens),
-		},
+		Usage: usageFromAnthropic(msg.Usage.InputTokens, msg.Usage.CacheReadInputTokens,
+			msg.Usage.CacheCreationInputTokens, msg.Usage.OutputTokens),
+	}
+}
+
+// usageFromAnthropic builds the unified Usage from Anthropic's counts.
+// Anthropic's input_tokens excludes cache reads and cache writes, so the
+// prompt total is all three; otherwise PromptTokens and TotalTokens would
+// undercount every cached request and CacheHitRate would exceed 1.
+func usageFromAnthropic(input, cacheRead, cacheCreation, output int64) *llmrouter.Usage {
+	prompt := input + cacheRead + cacheCreation
+	return &llmrouter.Usage{
+		PromptTokens:        int(prompt),
+		CompletionTokens:    int(output),
+		TotalTokens:         int(prompt + output),
+		CachedPromptTokens:  int(cacheRead),
+		CacheCreationTokens: int(cacheCreation),
 	}
 }
 
