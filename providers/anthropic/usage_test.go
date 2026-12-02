@@ -48,7 +48,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
 data: {"type":"message_stop"}`,
 		}
 		for _, e := range events {
-			fmt.Fprintf(w, "%s\n\n", e)
+			_, _ = fmt.Fprintf(w, "%s\n\n", e)
 		}
 	}))
 	defer srv.Close()
@@ -62,7 +62,7 @@ data: {"type":"message_stop"}`,
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Close()
+	defer func() { _ = res.Close() }()
 	var u *llmrouter.Usage
 	for res.Next() {
 		if ev := res.Event(); ev.Type == llmrouter.EventDone && ev.Response != nil {
