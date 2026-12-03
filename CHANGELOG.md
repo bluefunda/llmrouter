@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/bluefunda/llmrouter/compare/v0.6.5...v0.7.0) (2026-12-03)
+
+
+### Features
+
+* **providers:** stream model reasoning from Gemini and reasoning_content providers ([#141](https://github.com/bluefunda/llmrouter/issues/141)) ([eab9ac2](https://github.com/bluefunda/llmrouter/commit/eab9ac24d9a2200c22f6ec242fc766ccddac82c1))
+
 ## [0.6.5](https://github.com/bluefunda/llmrouter/compare/v0.6.4...v0.6.5) (2026-12-02)
 
 
