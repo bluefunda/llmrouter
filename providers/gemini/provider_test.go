@@ -402,3 +402,51 @@ func TestStream_KeepsGeminiProvidedCallID(t *testing.T) {
 		}
 	}
 }
+
+func TestAccumulator_ThoughtPartsAreReasoning(t *testing.T) {
+	a := newAccumulator()
+	var got []string
+	emit := func(ev llmrouter.Event) {
+		switch ev.Type {
+		case llmrouter.EventThinkingStart:
+			got = append(got, "start")
+		case llmrouter.EventThinkingDelta:
+			got = append(got, "think:"+ev.Content)
+		case llmrouter.EventThinkingStop:
+			got = append(got, "stop")
+		case llmrouter.EventContentDelta:
+			got = append(got, "text:"+ev.Content)
+		}
+	}
+	chunk := func(parts ...*genai.Part) *genai.GenerateContentResponse {
+		return &genai.GenerateContentResponse{Candidates: []*genai.Candidate{{Content: &genai.Content{Parts: parts}}}}
+	}
+	for _, c := range []*genai.GenerateContentResponse{
+		chunk(&genai.Part{Text: "Weighing the split.", Thought: true}),
+		chunk(&genai.Part{Text: "Here it is."}),
+	} {
+		if err := a.add(c, emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.stopThinking(emit)
+
+	want := "start think:Weighing the split. stop text:Here it is."
+	if s := strings.Join(got, " "); s != want {
+		t.Errorf("events = %q, want %q", s, want)
+	}
+	if a.content.String() != "Here it is." {
+		t.Errorf("thought text leaked into the answer: %q", a.content.String())
+	}
+}
+
+func TestSupportsThinking(t *testing.T) {
+	for model, want := range map[string]bool{
+		"gemini-3.5-flash": true, "gemini-3.5-flash-lite": true, "gemini-2.5-pro": true,
+		"models/gemini-2.5-flash": true, "gemini-2.0-flash": false, "gemini-1.5-pro": false,
+	} {
+		if got := supportsThinking(model); got != want {
+			t.Errorf("supportsThinking(%q) = %v, want %v", model, got, want)
+		}
+	}
+}
