@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/bluefunda/llmrouter/compare/v0.7.0...v0.7.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **gemini:** placeholder thought signature for calls Gemini didn't make ([64bdeb0](https://github.com/bluefunda/llmrouter/commit/64bdeb0ef9933973eb546a9e4e9fb1309cef627f))
+
 ## [0.7.0](https://github.com/bluefunda/llmrouter/compare/v0.6.5...v0.7.0) (2026-12-03)
 
 
