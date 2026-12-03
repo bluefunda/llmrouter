@@ -50,7 +50,7 @@ func convertMessages(msgs []llmrouter.Message, toolsDeclared bool) ([]*genai.Con
 							Args: parseArgs(tc.Function.Arguments),
 						},
 						// Gemini 3 rejects function-call history without the signature it issued.
-						ThoughtSignature: tc.ThoughtSignature,
+						ThoughtSignature: thoughtSignature(tc.ThoughtSignature),
 					})
 				} else {
 					parts = append(parts, &genai.Part{
@@ -335,4 +335,19 @@ func (a *accumulator) stopThinking(emit func(llmrouter.Event)) {
 		a.thinking = false
 		emit(llmrouter.Event{Type: llmrouter.EventThinkingStop})
 	}
+}
+
+// placeholderThoughtSignature is Google's documented stand-in for function
+// calls Gemini did not make itself: calls from another model (a fallback
+// after gpt-oss, Claude) or history from a client that does not keep
+// signatures. Without it Gemini 3 rejects the whole request ("Function call
+// is missing a thought_signature").
+var placeholderThoughtSignature = []byte("skip_thought_signature_validator")
+
+// thoughtSignature returns sig, or the placeholder when the call has none.
+func thoughtSignature(sig []byte) []byte {
+	if len(sig) == 0 {
+		return placeholderThoughtSignature
+	}
+	return sig
 }

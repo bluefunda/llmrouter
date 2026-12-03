@@ -235,6 +235,11 @@ func TestStream_FollowUpRequestOnTheWire(t *testing.T) {
 	if got := jsonPath(body, "contents", 1, "parts", 0, "thoughtSignature"); got != "c2lnLWE=" {
 		t.Errorf("replayed signature = %v, want base64 of sig-a", got)
 	}
+	// A call with no signature (another model's, or a client that drops them)
+	// gets Google's placeholder; Gemini 3 rejects the request without one.
+	if got := jsonPath(body, "contents", 1, "parts", 1, "thoughtSignature"); got != "c2tpcF90aG91Z2h0X3NpZ25hdHVyZV92YWxpZGF0b3I=" {
+		t.Errorf("unsigned call signature = %v, want base64 of the placeholder", got)
+	}
 	if got := jsonPath(body, "contents", 1, "parts", 1, "functionCall", "args", "url"); got != "https://b.example" {
 		t.Errorf("second call url = %v", got)
 	}
