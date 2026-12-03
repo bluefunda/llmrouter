@@ -282,7 +282,7 @@ func (p *Provider) Stream(ctx context.Context, req *llmrouter.Request) (*llmrout
 			if len(chunk.Choices) > 0 {
 				delta := chunk.Choices[0].Delta
 
-				if reasoningText, ok := extraStringField(delta.JSON.ExtraFields, "reasoning"); ok && reasoningText != "" {
+				if reasoningText := reasoningDelta(delta.JSON.ExtraFields); reasoningText != "" {
 					if !reasoningActive {
 						reasoningActive = true
 						ch <- llmrouter.Event{Type: llmrouter.EventThinkingStart}
@@ -302,6 +302,10 @@ func (p *Provider) Stream(ctx context.Context, req *llmrouter.Request) (*llmrout
 				}
 
 				if len(delta.ToolCalls) > 0 {
+					if reasoningActive {
+						reasoningActive = false
+						ch <- llmrouter.Event{Type: llmrouter.EventThinkingStop}
+					}
 					ch <- llmrouter.Event{
 						Type: llmrouter.EventToolCallDelta,
 						Delta: &llmrouter.Delta{
@@ -343,4 +347,17 @@ func (p *Provider) Stream(ctx context.Context, req *llmrouter.Request) (*llmrout
 	}()
 
 	return res, nil
+}
+
+// reasoningDelta returns the reasoning text in a streamed delta, for the
+// OpenAI-compatible providers that expose it under a field the OpenAI SDK
+// doesn't declare: "reasoning" (Groq's gpt-oss) or "reasoning_content"
+// (DeepSeek, Together and other reasoning models).
+func reasoningDelta(extra map[string]respjson.Field) string {
+	for _, key := range []string{"reasoning", "reasoning_content"} {
+		if text, ok := extraStringField(extra, key); ok && text != "" {
+			return text
+		}
+	}
+	return ""
 }

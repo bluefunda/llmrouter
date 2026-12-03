@@ -185,6 +185,7 @@ type accumulator struct {
 	toolCalls []llmrouter.ToolCall
 	finish    genai.FinishReason
 	meta      *genai.GenerateContentResponseUsageMetadata
+	thinking  bool // inside a run of thought-summary parts
 }
 
 func newAccumulator() *accumulator { return &accumulator{} }
@@ -219,14 +220,23 @@ func (a *accumulator) add(resp *genai.GenerateContentResponse, emit func(llmrout
 		switch {
 		case part == nil:
 		case part.FunctionCall != nil:
+			a.stopThinking(emit)
 			tc := a.addToolCall(part)
 			emit(llmrouter.Event{
 				Type:  llmrouter.EventToolCallDelta,
 				Delta: &llmrouter.Delta{ToolCalls: []llmrouter.ToolCall{tc}},
 			})
 		case part.Thought:
-			// Thought summaries are not requested; skip any so they never leak into the answer.
+			// A thought summary (Stream requests them): reasoning, never answer text.
+			if part.Text != "" {
+				if !a.thinking {
+					a.thinking = true
+					emit(llmrouter.Event{Type: llmrouter.EventThinkingStart})
+				}
+				emit(llmrouter.Event{Type: llmrouter.EventThinkingDelta, Content: part.Text})
+			}
 		case part.Text != "":
+			a.stopThinking(emit)
 			a.content.WriteString(part.Text)
 			emit(llmrouter.Event{Type: llmrouter.EventContentDelta, Content: part.Text})
 		}
@@ -316,4 +326,13 @@ func newCallID() string {
 		return fmt.Sprintf("call_%x", time.Now().UnixNano())
 	}
 	return "call_" + hex.EncodeToString(b[:])
+}
+
+// stopThinking ends a run of thought parts, once the model moves on to its answer or a
+// tool call, or the stream ends.
+func (a *accumulator) stopThinking(emit func(llmrouter.Event)) {
+	if a.thinking {
+		a.thinking = false
+		emit(llmrouter.Event{Type: llmrouter.EventThinkingStop})
+	}
 }

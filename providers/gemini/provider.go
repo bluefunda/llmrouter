@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	llmrouter "github.com/bluefunda/llmrouter"
@@ -116,6 +117,11 @@ func (p *Provider) Complete(ctx context.Context, req *llmrouter.Request) (*llmro
 func (p *Provider) Stream(ctx context.Context, req *llmrouter.Request) (*llmrouter.StreamResult, error) {
 	modelName := p.modelName(req)
 	contents, config := buildRequest(req)
+	if supportsThinking(modelName) {
+		// Ask for thought summaries so callers can show the model's reasoning, as they do
+		// for Anthropic's and Groq's. The thinking itself happens (and is billed) either way.
+		config.ThinkingConfig = &genai.ThinkingConfig{IncludeThoughts: true}
+	}
 
 	ctx, cancel := context.WithCancel(ctx)
 	ch := make(chan llmrouter.Event)
@@ -144,6 +150,7 @@ func (p *Provider) Stream(ctx context.Context, req *llmrouter.Request) (*llmrout
 				return
 			}
 		}
+		acc.stopThinking(emit)
 		emit(llmrouter.Event{
 			Type:     llmrouter.EventDone,
 			Response: acc.response(modelName, p.Name()),
@@ -200,4 +207,11 @@ func (a *accumulator) response(model, provider string) *llmrouter.Response {
 		},
 		Usage: a.usage(),
 	}
+}
+
+// supportsThinking reports whether model is a Gemini thinking model (2.5 and later),
+// which accept a thinking config; older models reject one.
+func supportsThinking(model string) bool {
+	m := strings.TrimPrefix(model, "models/")
+	return strings.HasPrefix(m, "gemini-2.5") || strings.HasPrefix(m, "gemini-3")
 }
