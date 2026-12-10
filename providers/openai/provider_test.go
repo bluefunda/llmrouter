@@ -87,3 +87,38 @@ func TestNew_NilCustomHeaders(t *testing.T) {
 		t.Errorf("expected name %q, got %q", "openai", provider.Name())
 	}
 }
+
+type countingTransport struct{ calls int }
+
+func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.calls++
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestNew_HTTPClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"id": "chatcmpl-test", "object": "chat.completion", "created": 1, "model": "m",
+			"choices": []map[string]interface{}{{
+				"index": 0, "message": map[string]string{"role": "assistant", "content": "hi"}, "finish_reason": "stop",
+			}},
+		})
+	}))
+	defer server.Close()
+
+	transport := &countingTransport{}
+	provider := New(llmrouter.ProviderConfig{
+		Name: "custom", BaseURL: server.URL, APIKey: "k",
+		HTTPClient: &http.Client{Transport: transport},
+	})
+	if _, err := provider.Complete(t.Context(), &llmrouter.Request{
+		Model:    "m",
+		Messages: []llmrouter.Message{{Role: llmrouter.RoleUser, Content: "hi"}},
+	}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if transport.calls == 0 {
+		t.Error("the configured HTTP client was not used")
+	}
+}
