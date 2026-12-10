@@ -91,6 +91,9 @@ func New(cfg llmrouter.ProviderConfig) *Provider {
 	for key, value := range cfg.CustomHeaders {
 		opts = append(opts, option.WithHeader(key, value))
 	}
+	if cfg.HTTPClient != nil {
+		opts = append(opts, option.WithHTTPClient(cfg.HTTPClient))
+	}
 
 	models := cfg.Models
 	if len(models) == 0 && hasPreset {

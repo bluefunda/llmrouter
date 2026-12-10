@@ -2,6 +2,7 @@ package llmrouter
 
 import (
 	"encoding/json"
+	"net/http"
 	"time"
 )
 
@@ -278,4 +279,8 @@ type ProviderConfig struct {
 	// instead of structured arrays. Required for some OpenAI-compatible APIs
 	// (e.g. Sarvam) that don't support the array content format.
 	StringContentOnly bool
+	// HTTPClient, when set, sends the provider's requests instead of the SDK's
+	// default client (e.g. a RoundTripper that adds a provider-specific field).
+	// Honoured by the OpenAI-compatible provider.
+	HTTPClient *http.Client
 }
