@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/bluefunda/llmrouter/compare/v0.7.1...v0.8.0) (2026-12-11)
+
+
+### Features
+
+* **openai:** Bedrock prompt-cache breakpoints and cache-write usage ([#147](https://github.com/bluefunda/llmrouter/issues/147)) ([457bfe2](https://github.com/bluefunda/llmrouter/commit/457bfe2add0c24c722e95c1e4c24d5743a6cb3bf))
+
 ## [0.7.1](https://github.com/bluefunda/llmrouter/compare/v0.7.0...v0.7.1) (2026-12-03)
 
 
