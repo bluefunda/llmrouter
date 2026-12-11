@@ -101,7 +101,8 @@ type Message struct {
 	Name         string        `json:"name,omitempty"`
 	ToolCalls    []ToolCall    `json:"tool_calls,omitempty"`
 	ToolCallID   string        `json:"tool_call_id,omitempty"`
-	// CacheControl marks this message's content for prompt caching (Anthropic only).
+	// CacheControl marks this message's content for prompt caching (Anthropic; Bedrock
+	// system messages with ProviderConfig.PromptCacheBreakpoints).
 	// It places a cache breakpoint on the message's last content block, so
 	// everything up to and including this message is cached. Honoured for system,
 	// user, assistant and tool messages. For user messages with ContentParts,
@@ -111,7 +112,7 @@ type Message struct {
 
 // ContentPart represents a part of a multimodal message
 type ContentPart struct {
-	Type         string        `json:"type"`                   // "text", "image_url", or "document"
+	Type         string        `json:"type"` // "text", "image_url", or "document"
 	Text         string        `json:"text,omitempty"`
 	ImageURL     *ImageURL     `json:"image_url,omitempty"`
 	Document     *Document     `json:"document,omitempty"`
@@ -181,7 +182,7 @@ type Usage struct {
 	CompletionTokens    int     `json:"completion_tokens"`
 	TotalTokens         int     `json:"total_tokens"`
 	CachedPromptTokens  int     `json:"cached_prompt_tokens,omitempty"`  // tokens served from cache (all providers)
-	CacheCreationTokens int     `json:"cache_creation_tokens,omitempty"` // tokens written to cache (Anthropic only)
+	CacheCreationTokens int     `json:"cache_creation_tokens,omitempty"` // tokens written to cache (Anthropic; Bedrock OpenAI-compatible)
 	Cost                float64 `json:"cost_usd,omitempty"`              // estimated USD cost; 0 if model not in price table
 }
 
@@ -278,4 +279,12 @@ type ProviderConfig struct {
 	// instead of structured arrays. Required for some OpenAI-compatible APIs
 	// (e.g. Sarvam) that don't support the array content format.
 	StringContentOnly bool
+	// PromptCacheBreakpoints marks system messages that carry CacheControl with
+	// Amazon Bedrock's explicit prompt-cache breakpoint
+	// ("prompt_cache_breakpoint": {"mode": "explicit"} on a text part), at most
+	// 4 per request. For Bedrock's OpenAI-compatible APIs (e.g. Amazon Ergo),
+	// whose implicit cache is read only by a request that extends a whole
+	// earlier one: the breakpoint lets a new chat read the cached tools and
+	// system prompt. OpenAI provider only.
+	PromptCacheBreakpoints bool
 }

@@ -15,7 +15,7 @@ func TestConvertMessages_System(t *testing.T) {
 	msgs := []llmrouter.Message{
 		{Role: llmrouter.RoleSystem, Content: "you are helpful"},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -32,7 +32,7 @@ func TestConvertMessages_UserPlainText(t *testing.T) {
 	msgs := []llmrouter.Message{
 		{Role: llmrouter.RoleUser, Content: "hello"},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -47,7 +47,7 @@ func TestConvertMessages_UserStringOnly(t *testing.T) {
 			{Type: "text", Text: "hi"},
 		}},
 	}
-	result := convertMessages(msgs, true)
+	result := convertMessages(msgs, convertOptions{stringOnly: true})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -63,7 +63,7 @@ func TestConvertMessages_UserMultiPart(t *testing.T) {
 			{Type: "image_url", ImageURL: &llmrouter.ImageURL{URL: "https://example.com/img.png"}},
 		}},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -79,7 +79,7 @@ func TestConvertMessages_UserImageURLNilSkipped(t *testing.T) {
 			{Type: "image_url", ImageURL: nil},
 		}},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -89,7 +89,7 @@ func TestConvertMessages_AssistantNoTools(t *testing.T) {
 	msgs := []llmrouter.Message{
 		{Role: llmrouter.RoleAssistant, Content: "sure, I can help"},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -115,7 +115,7 @@ func TestConvertMessages_AssistantWithTools(t *testing.T) {
 			},
 		},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -143,7 +143,7 @@ func TestConvertMessages_AssistantWithToolsNoContent(t *testing.T) {
 			},
 		},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1, got %d", len(result))
 	}
@@ -156,7 +156,7 @@ func TestConvertMessages_ToolRole(t *testing.T) {
 	msgs := []llmrouter.Message{
 		{Role: llmrouter.RoleTool, Content: `{"temp":72}`, ToolCallID: "call_abc"},
 	}
-	result := convertMessages(msgs, false)
+	result := convertMessages(msgs, convertOptions{})
 	if len(result) != 1 {
 		t.Fatalf("expected 1 message, got %d", len(result))
 	}
@@ -507,5 +507,65 @@ func TestConvertResponse_DeepSeekCacheHitTokens(t *testing.T) {
 	}
 	if result.Usage.CachedPromptTokens != 64 {
 		t.Errorf("expected 64 cached prompt tokens, got %d", result.Usage.CachedPromptTokens)
+	}
+}
+
+// Bedrock usage, as returned by us.amazon.ergo-1.0 on bedrock-runtime /openai/v1.
+const bedrockCacheWriteUsage = `{"completion_tokens":16,"prompt_tokens":2104,"total_tokens":2120,` +
+	`"prompt_tokens_details":{"audio_tokens":0,"cache_write_tokens":2100,"cached_tokens":0}}`
+
+func TestCacheWriteTokens_Bedrock(t *testing.T) {
+	var usage oai.CompletionUsage
+	if err := json.Unmarshal([]byte(bedrockCacheWriteUsage), &usage); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got := cacheWriteTokens(usage); got != 2100 {
+		t.Errorf("expected 2100 cache-write tokens, got %d", got)
+	}
+}
+
+func TestCacheWriteTokens_NotReported(t *testing.T) {
+	for _, raw := range []string{
+		`{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}`,
+		`{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120,"prompt_tokens_details":{"cached_tokens":80}}`,
+	} {
+		var usage oai.CompletionUsage
+		if err := json.Unmarshal([]byte(raw), &usage); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if got := cacheWriteTokens(usage); got != 0 {
+			t.Errorf("%s: expected 0 cache-write tokens, got %d", raw, got)
+		}
+	}
+	if got := cacheWriteTokens(oai.CompletionUsage{}); got != 0 {
+		t.Errorf("zero-value usage: expected 0, got %d", got)
+	}
+}
+
+func TestConvertResponse_BedrockCacheWriteTokens(t *testing.T) {
+	raw := `{"id":"chatcmpl-b1","model":"us.amazon.ergo-1.0","choices":[` +
+		`{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],` +
+		`"usage":` + bedrockCacheWriteUsage + `}`
+	var resp oai.ChatCompletion
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	u := convertResponse(&resp, "bluefunda").Usage
+	if u == nil || u.CacheCreationTokens != 2100 || u.CachedPromptTokens != 0 {
+		t.Fatalf("usage = %+v, want 2100 cache-write and 0 cached tokens", u)
+	}
+}
+
+func TestConvertChunkResponse_BedrockCacheReadAndWrite(t *testing.T) {
+	raw := `{"id":"chatcmpl-b2","model":"us.amazon.ergo-1.0","choices":[],"usage":` +
+		`{"completion_tokens":16,"prompt_tokens":2104,"total_tokens":2120,` +
+		`"prompt_tokens_details":{"cache_write_tokens":4,"cached_tokens":2100}}}`
+	var chunk oai.ChatCompletionChunk
+	if err := json.Unmarshal([]byte(raw), &chunk); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	u := convertChunkResponse(&chunk, "bluefunda").Usage
+	if u == nil || u.CacheCreationTokens != 4 || u.CachedPromptTokens != 2100 {
+		t.Fatalf("usage = %+v, want 4 cache-write and 2100 cached tokens", u)
 	}
 }
