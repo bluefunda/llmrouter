@@ -58,6 +58,7 @@ type Provider struct {
 	model             string
 	models            []string
 	stringContentOnly bool
+	cacheBreakpoints  bool
 }
 
 // New creates a new OpenAI-compatible provider
@@ -103,6 +104,7 @@ func New(cfg llmrouter.ProviderConfig) *Provider {
 		model:             model,
 		models:            models,
 		stringContentOnly: cfg.StringContentOnly,
+		cacheBreakpoints:  cfg.PromptCacheBreakpoints,
 	}
 }
 
@@ -179,8 +181,11 @@ func (p *Provider) resolveModel(req *llmrouter.Request) string {
 // buildParams constructs the API params shared by Complete and Stream.
 func (p *Provider) buildParams(req *llmrouter.Request) openai.ChatCompletionNewParams {
 	params := openai.ChatCompletionNewParams{
-		Model:    p.resolveModel(req),
-		Messages: convertMessages(req.Messages, p.stringContentOnly),
+		Model: p.resolveModel(req),
+		Messages: convertMessages(req.Messages, convertOptions{
+			stringOnly:       p.stringContentOnly,
+			cacheBreakpoints: p.cacheBreakpoints,
+		}),
 	}
 
 	if req.Temperature != nil {

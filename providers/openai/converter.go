@@ -3,21 +3,43 @@ package openai
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	llmrouter "github.com/bluefunda/llmrouter"
 	"github.com/openai/openai-go"
 )
 
+// maxCacheBreakpoints is Amazon Bedrock's limit on explicit prompt-cache
+// breakpoints per request.
+const maxCacheBreakpoints = 4
+
+// convertOptions are the provider-specific choices convertMessages applies.
+type convertOptions struct {
+	// stringOnly sends single-text-part user messages as plain strings rather
+	// than content arrays, for providers that require this format.
+	stringOnly bool
+	// cacheBreakpoints marks system messages that carry CacheControl with
+	// Amazon Bedrock's explicit prompt-cache breakpoint.
+	cacheBreakpoints bool
+}
+
 // convertMessages converts llmrouter messages to the OpenAI SDK type.
-// When stringOnly is true, single-text-part user messages are sent as plain
-// strings rather than content arrays, for providers that require this format.
-func convertMessages(msgs []llmrouter.Message, stringOnly bool) []openai.ChatCompletionMessageParamUnion {
+func convertMessages(msgs []llmrouter.Message, opts convertOptions) []openai.ChatCompletionMessageParamUnion {
+	stringOnly := opts.stringOnly
+	breakpoints := map[int]bool{}
+	if opts.cacheBreakpoints {
+		breakpoints = systemBreakpoints(msgs)
+	}
 	result := make([]openai.ChatCompletionMessageParamUnion, 0, len(msgs))
 
-	for _, msg := range msgs {
+	for i, msg := range msgs {
 		switch msg.Role {
 		case llmrouter.RoleSystem:
-			result = append(result, openai.SystemMessage(msg.Content))
+			if breakpoints[i] {
+				result = append(result, systemMessageWithBreakpoint(msg.Content))
+			} else {
+				result = append(result, openai.SystemMessage(msg.Content))
+			}
 
 		case llmrouter.RoleUser:
 			if len(msg.ContentParts) > 0 {
@@ -72,6 +94,37 @@ func convertMessages(msgs []llmrouter.Message, stringOnly bool) []openai.ChatCom
 	}
 
 	return result
+}
+
+// systemBreakpoints picks the system messages that get a prompt-cache
+// breakpoint: those with CacheControl and non-blank text, the last
+// maxCacheBreakpoints of them (the last one covers the longest prefix).
+func systemBreakpoints(msgs []llmrouter.Message) map[int]bool {
+	marked := map[int]bool{}
+	for i := len(msgs) - 1; i >= 0 && len(marked) < maxCacheBreakpoints; i-- {
+		m := msgs[i]
+		if m.Role == llmrouter.RoleSystem && m.CacheControl != nil && strings.TrimSpace(m.Content) != "" {
+			marked[i] = true
+		}
+	}
+	return marked
+}
+
+// systemMessageWithBreakpoint renders a system message as one text part that
+// carries Amazon Bedrock's explicit cache breakpoint:
+//
+//	{"role":"system","content":[{"type":"text","text":"...","prompt_cache_breakpoint":{"mode":"explicit"}}]}
+//
+// The prefix up to and including it (tools, then system) is cached for 30
+// minutes and read by any later request that starts with it, including a new
+// chat. Bedrock's implicit caching stays on, so a chat's next turn still reads
+// the whole earlier request.
+func systemMessageWithBreakpoint(text string) openai.ChatCompletionMessageParamUnion {
+	part := openai.ChatCompletionContentPartTextParam{Text: text}
+	part.SetExtraFields(map[string]any{
+		"prompt_cache_breakpoint": map[string]string{"mode": "explicit"},
+	})
+	return openai.SystemMessage([]openai.ChatCompletionContentPartTextParam{part})
 }
 
 func convertTools(tools []llmrouter.Tool) []openai.ChatCompletionToolParam {
@@ -148,6 +201,32 @@ func cachedPromptTokens(usage openai.CompletionUsage) int {
 	return int(extra.PromptCacheHitTokens)
 }
 
+// cacheWriteUsageExtra captures the prompt tokens written to the cache, which
+// Amazon Bedrock's OpenAI-compatible APIs report as
+// usage.prompt_tokens_details.cache_write_tokens (not an OpenAI field).
+type cacheWriteUsageExtra struct {
+	PromptTokensDetails struct {
+		CacheWriteTokens int64 `json:"cache_write_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
+// cacheWriteTokens extracts the prompt tokens written to the cache, so they
+// are priced at the cache-write rate rather than the input rate. 0 when the
+// provider does not report cache writes.
+func cacheWriteTokens(usage openai.CompletionUsage) int {
+	raw := usage.RawJSON()
+	if raw == "" {
+		return 0
+	}
+
+	var extra cacheWriteUsageExtra
+	if err := json.Unmarshal([]byte(raw), &extra); err != nil {
+		return 0
+	}
+
+	return int(max(extra.PromptTokensDetails.CacheWriteTokens, 0))
+}
+
 func convertResponse(resp *openai.ChatCompletion, provider string) *llmrouter.Response {
 	choices := make([]llmrouter.Choice, len(resp.Choices))
 
@@ -181,10 +260,11 @@ func convertResponse(resp *openai.ChatCompletion, provider string) *llmrouter.Re
 	var usage *llmrouter.Usage
 	if resp.Usage.TotalTokens > 0 {
 		usage = &llmrouter.Usage{
-			PromptTokens:       int(resp.Usage.PromptTokens),
-			CompletionTokens:   int(resp.Usage.CompletionTokens),
-			TotalTokens:        int(resp.Usage.TotalTokens),
-			CachedPromptTokens: cachedPromptTokens(resp.Usage),
+			PromptTokens:        int(resp.Usage.PromptTokens),
+			CompletionTokens:    int(resp.Usage.CompletionTokens),
+			TotalTokens:         int(resp.Usage.TotalTokens),
+			CachedPromptTokens:  cachedPromptTokens(resp.Usage),
+			CacheCreationTokens: cacheWriteTokens(resp.Usage),
 		}
 	}
 
@@ -234,10 +314,11 @@ func convertChunkResponse(chunk *openai.ChatCompletionChunk, provider string) *l
 	var usage *llmrouter.Usage
 	if chunk.Usage.TotalTokens > 0 {
 		usage = &llmrouter.Usage{
-			PromptTokens:       int(chunk.Usage.PromptTokens),
-			CompletionTokens:   int(chunk.Usage.CompletionTokens),
-			TotalTokens:        int(chunk.Usage.TotalTokens),
-			CachedPromptTokens: cachedPromptTokens(chunk.Usage),
+			PromptTokens:        int(chunk.Usage.PromptTokens),
+			CompletionTokens:    int(chunk.Usage.CompletionTokens),
+			TotalTokens:         int(chunk.Usage.TotalTokens),
+			CachedPromptTokens:  cachedPromptTokens(chunk.Usage),
+			CacheCreationTokens: cacheWriteTokens(chunk.Usage),
 		}
 	}
 
@@ -301,4 +382,3 @@ func wrapError(provider string, err error) error {
 
 	return apiErr
 }
-
