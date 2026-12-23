@@ -321,6 +321,37 @@ func TestConvertTools_NilParameters(t *testing.T) {
 	}
 }
 
+// A tool with no input must still send input_schema: the API rejects a tool without one
+// ("tools.N.custom.input_schema: Field required"), and the SDK omits a zero-value schema.
+func TestConvertTools_NoInputToolKeepsInputSchema(t *testing.T) {
+	for name, params := range map[string]json.RawMessage{
+		"nil parameters":        nil,
+		"empty object":          json.RawMessage(`{}`),
+		"object, no properties": json.RawMessage(`{"type":"object"}`),
+		"empty properties":      json.RawMessage(`{"type":"object","properties":{}}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			tools := []llmrouter.Tool{{Function: llmrouter.Function{Name: "get_current_user", Parameters: params}}}
+			b, err := json.Marshal(convertTools(tools)[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				InputSchema *struct {
+					Type       string         `json:"type"`
+					Properties map[string]any `json:"properties"`
+				} `json:"input_schema"`
+			}
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.InputSchema == nil || got.InputSchema.Type != "object" || got.InputSchema.Properties == nil {
+				t.Fatalf("input_schema missing or incomplete: %s", b)
+			}
+		})
+	}
+}
+
 // ---- convertToolChoice ----
 
 func TestConvertToolChoice_Auto(t *testing.T) {

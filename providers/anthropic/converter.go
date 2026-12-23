@@ -142,6 +142,14 @@ func convertTools(tools []llmrouter.Tool) []anthropic.ToolUnionParam {
 			}
 		}
 
+		// A tool that takes no input (no parameters, or `{"type":"object"}` with no properties)
+		// leaves the schema at its zero value, and the SDK omits a zero input_schema entirely —
+		// which the API rejects ("tools.N.custom.input_schema: Field required"). Always send
+		// an object schema, with empty properties when there are none.
+		if schema.Properties == nil {
+			schema.Properties = map[string]any{}
+		}
+
 		t := anthropic.ToolUnionParamOfTool(schema, tool.Function.Name)
 		if tool.Function.Description != "" {
 			t.OfTool.Description = anthropic.String(tool.Function.Description)
