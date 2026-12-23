@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/bluefunda/llmrouter/compare/v0.8.0...v0.8.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **anthropic:** always send input_schema for tools that take no input ([#154](https://github.com/bluefunda/llmrouter/issues/154)) ([cac3a6d](https://github.com/bluefunda/llmrouter/commit/cac3a6d70919c3694933612be7b6f1086b3a7b41))
+
 ## [0.8.0](https://github.com/bluefunda/llmrouter/compare/v0.7.1...v0.8.0) (2026-12-11)
 
 
